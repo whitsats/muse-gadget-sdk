@@ -71,8 +71,32 @@ static const char *TAG = "board";
 #define I2C_SDA GPIO_NUM_10
 #define I2C_SCL GPIO_NUM_7
 #define CW2017_ADDR 0x63
+#define CW_REG_VERSION 0x00        /* IC version */
 #define CW_REG_VCELL 0x02          /* 14 bits, 312.5 uV each */
 #define CW_REG_SOC 0x04            /* whole percent; over 100 while it first computes */
+#define CW_REG_CONFIG 0x08         /* 0xF0=sleep, 0x30=restart, 0x00=active */
+#define CW_REG_SOC_ALERT 0x0B      /* bit7=profile UPDATE_FLAG */
+#define CW_REG_PROFILE 0x10        /* 80-byte battery profile start */
+#define CW_CONFIG_ACTIVE 0x00
+#define CW_CONFIG_RESTART 0x30
+#define CW_CONFIG_SLEEP 0xF0
+#define CW_UPDATE_FLAG 0x80
+#define CW_PROFILE_SIZE 80
+#define CW_MV_MIN_PLAUSIBLE 2500
+
+/* Wanli New Energy 500 mAh cell profile from FoloToy/ai-passport bsp_battery.c */
+static const uint8_t s_cw_profile[CW_PROFILE_SIZE] = {
+    0x5A, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0xAF, 0xCA, 0xCA, 0xC0, 0xB4, 0xA8, 0xCB, 0xAA,
+    0x9F, 0xCF, 0xB5, 0x8A, 0x70, 0x56, 0x4B, 0x40,
+    0x34, 0x2B, 0x22, 0x55, 0x41, 0xD2, 0x30, 0xD7,
+    0xC9, 0xBE, 0xAE, 0xC8, 0xAE, 0x97, 0x9D, 0x98,
+    0x94, 0x9F, 0xB6, 0x89, 0x73, 0x65, 0x57, 0x49,
+    0x3D, 0x50, 0x74, 0x87, 0xA3, 0x9B, 0x5E, 0x38,
+    0x00, 0x00, 0xAB, 0x02, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x64, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xB7,
+};
 
 #define I2S_MCLK GPIO_NUM_6
 #define I2S_BCLK GPIO_NUM_5
@@ -158,6 +182,92 @@ static btn_key_t read_key(void)
     return key_at(button_mv());
 }
 
+static esp_err_t gauge_read(uint8_t reg, uint8_t *buf, size_t n);
+
+static esp_err_t gauge_write(uint8_t reg, uint8_t val)
+{
+    uint8_t b[2] = { reg, val };
+    return i2c_master_transmit(s_gauge, b, sizeof(b), 100);
+}
+
+static esp_err_t cw_enter_mode(uint8_t mode)
+{
+    ESP_RETURN_ON_ERROR(gauge_write(CW_REG_CONFIG, CW_CONFIG_RESTART), TAG, "cw restart");
+    vTaskDelay(pdMS_TO_TICKS(20));
+    ESP_RETURN_ON_ERROR(gauge_write(CW_REG_CONFIG, mode), TAG, "cw mode");
+    vTaskDelay(pdMS_TO_TICKS(10));
+    return ESP_OK;
+}
+
+static bool cw_profile_matches(void)
+{
+    uint8_t val = 0;
+    if (gauge_read(CW_REG_SOC_ALERT, &val, 1) != ESP_OK || (val & CW_UPDATE_FLAG) == 0) {
+        return false;
+    }
+    for (size_t i = 0; i < CW_PROFILE_SIZE; i++) {
+        if (gauge_read((uint8_t)(CW_REG_PROFILE + i), &val, 1) != ESP_OK || val != s_cw_profile[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static void cw_init_gauge(void)
+{
+    uint8_t ver = 0, cfg = 0;
+    if (gauge_read(CW_REG_VERSION, &ver, 1) != ESP_OK) {
+        ESP_LOGW(TAG, "CW2017 version read failed");
+        return;
+    }
+    bool need_wait = false;
+    if (!cw_profile_matches()) {
+        ESP_LOGI(TAG, "CW2017 v0x%02X: loading 500mAh battery profile", ver);
+        if (cw_enter_mode(CW_CONFIG_SLEEP) == ESP_OK) {
+            bool ok = true;
+            for (size_t i = 0; i < CW_PROFILE_SIZE && ok; i++) {
+                ok = gauge_write((uint8_t)(CW_REG_PROFILE + i), s_cw_profile[i]) == ESP_OK;
+            }
+            uint8_t alert = 0;
+            if (ok && gauge_read(CW_REG_SOC_ALERT, &alert, 1) == ESP_OK) {
+                ok = gauge_write(CW_REG_SOC_ALERT, (uint8_t)(alert | CW_UPDATE_FLAG)) == ESP_OK;
+            }
+            if (ok && cw_enter_mode(CW_CONFIG_ACTIVE) == ESP_OK) {
+                need_wait = true;
+            } else {
+                ESP_LOGW(TAG, "CW2017 profile write failed");
+            }
+        }
+    } else if (gauge_read(CW_REG_CONFIG, &cfg, 1) == ESP_OK && cfg != CW_CONFIG_ACTIVE) {
+        ESP_LOGI(TAG, "CW2017 v0x%02X: waking from mode 0x%02X", ver, cfg);
+        if (cw_enter_mode(CW_CONFIG_ACTIVE) == ESP_OK) {
+            need_wait = true;
+        }
+    }
+    if (need_wait) {
+        for (int i = 0; i < 25; i++) {
+            uint8_t v[2] = {0}, soc = 0xff;
+            vTaskDelay(pdMS_TO_TICKS(100));
+            if (gauge_read(CW_REG_VCELL, v, sizeof(v)) == ESP_OK &&
+                gauge_read(CW_REG_SOC, &soc, 1) == ESP_OK) {
+                int mv = (int)((((v[0] & 0x3F) << 8 | v[1]) * 3125UL) / 10000);
+                if (soc <= 100 && mv >= CW_MV_MIN_PLAUSIBLE) {
+                    ESP_LOGI(TAG, "CW2017 ready: SOC=%u%%, voltage=%d mV", (unsigned)soc, mv);
+                    return;
+                }
+            }
+        }
+        ESP_LOGW(TAG, "CW2017 still computing initial SOC; will update on poll");
+    } else {
+        uint8_t v[2] = {0}, soc = 0xff;
+        if (gauge_read(CW_REG_VCELL, v, sizeof(v)) == ESP_OK &&
+            gauge_read(CW_REG_SOC, &soc, 1) == ESP_OK) {
+            int mv = (int)((((v[0] & 0x3F) << 8 | v[1]) * 3125UL) / 10000);
+            ESP_LOGI(TAG, "CW2017 active v0x%02X: SOC=%u%%, voltage=%d mV", ver, (unsigned)soc, mv);
+        }
+    }
+}
+
 static esp_err_t init(void)
 {
     /* power_off() holds the backlight low through deep sleep; let it go. */
@@ -182,6 +292,8 @@ static esp_err_t init(void)
         i2c_master_bus_add_device(s_i2c, &gauge_cfg, &s_gauge) != ESP_OK) {
         ESP_LOGW(TAG, "no CW2017: battery unavailable");
         s_gauge = NULL;
+    } else {
+        cw_init_gauge();
     }
 
     /* One ADC1 unit for the ladder; nothing else here uses ADC1. */
@@ -487,7 +599,7 @@ static esp_err_t read_power(muse_power_t *out)
     out->usb = false;
     out->charging = false;
     out->battery_mv = (int)((((v[0] & 0x3F) << 8 | v[1]) * 3125UL) / 10000);
-    out->battery_pct = soc > 100 ? -1 : soc;
+    out->battery_pct = (soc > 100 || out->battery_mv < CW_MV_MIN_PLAUSIBLE) ? -1 : soc;
     return ESP_OK;
 }
 
