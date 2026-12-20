@@ -2631,12 +2631,14 @@ static void send_capabilities(mg_proto_t *p)
     m[n++] = mg_stream_audio_capability_flush;   /* takes mg_stream_audio_flush */
     ne++;
     m[n++] = 1;
+#if MG_PLAY_LIVE_DEPTH_ENABLE
     /* Takes start_streaming's live depth: the smallest it holds (the start threshold, the decoder's chunk and
      * the board's output path), rounded up. */
     m[n++] = mg_stream_audio_capability_live_depth;
     ne++;
     put16(m + n, (uint16_t)((mg_play_live_floor_us(p->cfg.play) + 999) / 1000));
     n += 2;
+#endif
     /* With call video, a reply's first sample waits for the picture its anchor names. */
     if (p->cfg.vstream && p->cfg.play->shown32) {
         m[n++] = mg_stream_audio_capability_video_sync;

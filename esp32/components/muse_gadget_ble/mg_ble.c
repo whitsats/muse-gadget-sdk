@@ -5708,6 +5708,7 @@ static void player(void *arg)
             idle_seen = st.idle_gaps;
             mg_trim_forgive(&trim);   /* a reply boundary: the next reply starts on time */
         }
+#if MG_PLAY_LIVE_DEPTH_ENABLE
         if (st.gap_us != gap_seen) {
             /* An underrun, concealed: the reply now runs its length late; play it back up. */
             mg_trim_owe(&trim, st.gap_us - gap_seen);
@@ -5716,12 +5717,16 @@ static void player(void *arg)
             mg_trim_format_repay(rl, sizeof(rl), &trim, false);
             ESP_LOGI(PLAY_TAG, "%s", rl);
         }
+#else
+        gap_seen = st.gap_us;
+#endif
         if (live_grown != live_grown_seen || live_shrunk != live_shrunk_seen) {
             ESP_LOGI(PLAY_TAG, "live depth: in-flight allowance %lu ms (%s)", (unsigned long)(live_allow_us / 1000),
                      live_grown != live_grown_seen ? "underrun" : "clean");
             live_grown_seen = live_grown;
             live_shrunk_seen = live_shrunk;
         }
+#if MG_PLAY_LIVE_DEPTH_ENABLE
         /* With a live depth the trim's target follows the allowance and stays within the depth plus it (mg_play.h). */
         mg_trim_follow(&trim, live_us, live_allow_us, out_us, held_us);
         mg_trim_event_t tev = mg_trim_update(&trim, esp_timer_get_time(), held_us, trim_playing);
@@ -5730,13 +5735,18 @@ static void player(void *arg)
             mg_trim_format(tl, sizeof(tl), tev, &trim, out_us);
             ESP_LOGI(PLAY_TAG, "%s", tl);
         }
+#endif
         if (n) {
             size_t got = mg_dec_run(dec, frames, n, fifo + nfifo, MG_PLAY_MAX_OUT + MG_PLAY_CHUNK - nfifo);
+#if MG_PLAY_LIVE_DEPTH_ENABLE
             nfifo += mg_trim_run(&trim, fifo + nfifo, got, MG_PLAY_MAX_OUT + MG_PLAY_CHUNK - nfifo);
             if (trim.repaid_now) {
                 trim.repaid_now = false;
                 ESP_LOGI(PLAY_TAG, "repaid");
             }
+#else
+            nfifo += got;
+#endif
         } else if (conceal) {
             /* A gap: LC3's concealment or a faded repeat, after what the FIFO holds (mg_play counts it). */
             nfifo += mg_dec_conceal(dec, fifo + nfifo, MG_PLAY_MAX_OUT + MG_PLAY_CHUNK - nfifo, MG_PLAY_CHUNK_US);

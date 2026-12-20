@@ -1,6 +1,6 @@
 # FoloToy AI Passport (ESP32-C3, No PSRAM) — Muse Gadget BLE Standalone Optimized Firmware
 
-本分支基于官方 [`meta/muse-gadget-sdk`](https://github.com/meta/muse-gadget-sdk)（Apache-2.0），针对 **FoloToy AI Passport（ESP32-C3、8 MB Flash、无 PSRAM、240×320 ST7789 竖屏）** 新增 **BLE Standalone（蓝牙借网）** 构建配置与深度 SRAM 内存优化，并修复上游两处实机 Bug（开机 10 秒误入 SAFE 黑屏 & CW2017 电量恒显 0%），使得这块无 PSRAM 的 C3 开发板能够稳定运行 **官方完整动态像素角色 + 双向蓝牙语音（2M PHY / 251B DLE / LC3 & SBC）+ 16 KB 音频播放缓冲**。
+本分支基于官方 [`meta/muse-gadget-sdk`](https://github.com/meta/muse-gadget-sdk)（Apache-2.0），针对 **FoloToy AI Passport（ESP32-C3、8 MB Flash、无 PSRAM、240×320 ST7789 竖屏）** 新增 **BLE Standalone（蓝牙借网）** 构建配置与深度 SRAM 内存优化，修复上游两处实机 Bug（开机 10 秒误入 SAFE 黑屏 & CW2017 电量恒显 0%），并深度优化了 BLE 下行语音抗抖动缓冲，使得这块无 PSRAM 的 C3 开发板能够流畅运行 **官方完整动态像素角色 + 双向蓝牙语音（2M PHY / 251B DLE / LC3 & SBC）+ 24 KB 整环播放缓冲**。
 
 - **一键网页配置工具（无需装串口软件，支持写 Token / 查电量 / 调亮度与音量）**：
   - 中文界面：https://whitsats.github.io/muse-gadget-sdk/?lang=zh
@@ -16,14 +16,16 @@
 3. **合入 Issue #800 无 PSRAM 内存修复**（`esp32/main/noise_control.cpp`, `esp32/components/muse/muse_ui.c`）
    - 保留 Wi-Fi 模式兼容的同时，跳过 AI Passport 上 `s_cells`/`s_cell_row`（9 KB）分配；`INBOUND_IN_PLACE` 仅对非 BLE 独立构建生效。
 4. **新增 BLE Standalone 配置并实施 6 项内部 SRAM 回收（约回收 +45 KB 内部堆）**
-   - `esp32/devices/sdkconfig.muse-ai-passport-ble`：启用 `MUSE_GADGET_BLE_AUDIO` / `BLE_STANDALONE` / `BLE_SESSION` / `BLE_LC3_FIXED` / `BLE_LC3_PLACE_FLASH`；`BLE_SESSION_MAX_MESSAGE=4096`、`BLE_PLAY_BUFFER=16384`、精简 NimBLE 池与主任务栈、关闭 `BLE_SMP`。
+   - `esp32/devices/sdkconfig.muse-ai-passport-ble`：启用 `MUSE_GADGET_BLE_AUDIO` / `BLE_STANDALONE` / `BLE_SESSION` / `BLE_LC3_FIXED` / `BLE_LC3_PLACE_FLASH`；`BLE_SESSION_MAX_MESSAGE=4096`、`BLE_PLAY_BUFFER=24576`（24 KB 动态播放环，可存 ~6.1 秒 LC3 / ~3.1 秒 SBC）、NimBLE 收发池 `20/20/20/24`、精简主任务栈、关闭 `BLE_SMP` 与 `BLE_LIVE_CALL`。
    - `esp32/components/muse/muse_chat_link.c`、`esp32/main/wifi_mgr.c`、`esp32/main/muse_glue.c`：在 `CONFIG_MUSE_GADGET_BLE_STANDALONE=y` 条件下裁剪不会启动的 Wi-Fi/Link Chat 静态缓冲（约释放 27.4 KB `.bss`），不影响 Wi-Fi 构建目标。
    - `esp32/main/noise_control.cpp` & `esp32/components/muse/muse_ui.c`：裁剪 `mg_vm` 任务栈至 5 KB（实测余 2.3 KB）与 LVGL 渲染条带 `STRIP_ROWS=8`。
-5. **实机验证数据（ESP32-C3 rev v1.1，官方完整动态像素角色 + Noto Sans SC 中文字体）**
-   - 静态 DRAM：`119,249 / 321,296 B`（37.11%）
-   - BLE Device Session `link.register` 后实测空闲堆：**`73 KB free / 64 KB largest / 70 KB lowest`**
-   - 固件体积（`muse-gadget.bin`）：`3.00 MB`（`ota_0` 分区余 22%）；合并 `0x0` 单文件固件 `3.13 MB`
-   - **进阶流畅度提示**：官方动态像素角色每帧重绘会占用额外约 13 KB SRAM 与 CPU 渲染开销，播报语音时偶发轻微卡顿属正常现象；自行编译时可将 `esp32/components/muse/avatar/muse_pixel.c` 替换为精简静态/低开销角色（空闲堆可提升至 `86 KB free / 76 KB largest`），交互与语音播报会更丝滑。
+5. **BLE 语音流畅度专项调优（消除 100 ms Live 限流导致的卡顿）**
+   - `esp32/components/muse_gadget_ble/mg_config.h`、`mg_proto.c`、`mg_play.h`、`mg_play.c`、`mg_ble.c`：在 AI Passport 非 Live Call 模式下取消 `live_depth` 100 ms 流控限速，放开 24 KB 整环授信并关闭 `mg_trim` 变速抽样；起播预缓冲调至 `900 ms`，极端云端停顿播空后自动平滑续缓 `350 ms`。
+   - `esp32/components/muse/boards/board_ai_passport.c`：BLE 独立模式下将 I2S 硬件 DMA 由 `4 × 160`（40 ms）扩至 `6 × 200`（75 ms），增强硬件抗抖动能力。
+6. **实机验证数据（ESP32-C3 rev v1.1，官方完整动态像素角色 + Noto Sans SC 中文字体）**
+   - 静态 DRAM 占用约 38%；BLE 语音播放期间（24 KB 动态缓冲开启）实测仍有充足空闲堆余量，零丢包（`dropped=0`）
+   - 固件体积（`muse-gadget.bin`）：约 `3.00 MB`（`ota_0` 分区余 22%）；合并 `0x0` 单文件固件约 `3.13 MB`
+   - **进阶流畅度提示**：官方动态像素角色每帧重绘会占用额外约 13 KB SRAM 与 CPU 渲染开销；若希望获得更高内存余量与更丝滑的界面帧率，自行编译时可将 `esp32/components/muse/avatar/muse_pixel.c` 替换为精简静态/低开销角色（播放中实测空闲堆可达 `59 KB / 播完 83 KB`）。
 
 ## 快速上手（从 Release 或 FoloToy 社区刷入）
 

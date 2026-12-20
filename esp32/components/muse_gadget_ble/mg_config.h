@@ -148,3 +148,30 @@
 #ifndef MG_CAPTURE_GUARD_S
 #define MG_CAPTURE_GUARD_S 16
 #endif
+
+/* On no-PSRAM BLE-standalone boards without Live Call (e.g. AI Passport), skip
+ * 100 ms live-depth throttling so the phone bursts freely into the whole ring
+ * buffer, and prebuffer 200 ms at stream start to absorb initial BLE/TTS jitter. */
+#ifndef MG_PLAY_LIVE_DEPTH_ENABLE
+#if defined(CONFIG_MUSE_BOARD_AI_PASSPORT) && !defined(CONFIG_MUSE_GADGET_BLE_LIVE_CALL)
+#define MG_PLAY_LIVE_DEPTH_ENABLE 0
+#else
+#define MG_PLAY_LIVE_DEPTH_ENABLE 1
+#endif
+#endif
+
+#ifndef MG_PLAY_INITIAL_PREBUFFER_US
+#if !MG_PLAY_LIVE_DEPTH_ENABLE
+#define MG_PLAY_INITIAL_PREBUFFER_US 900000
+#else
+#define MG_PLAY_INITIAL_PREBUFFER_US 30000
+#endif
+#endif
+
+#ifndef MG_PLAY_REBUFFER_US
+#if !MG_PLAY_LIVE_DEPTH_ENABLE
+#define MG_PLAY_REBUFFER_US 350000
+#else
+#define MG_PLAY_REBUFFER_US 0
+#endif
+#endif

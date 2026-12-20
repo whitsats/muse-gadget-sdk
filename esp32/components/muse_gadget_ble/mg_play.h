@@ -219,6 +219,7 @@ typedef struct {
     bool starving;              /* ran dry while playing: the playback task conceals (mg_play_concealing) */
     uint32_t gap_at;            /* clock_us where this gap began */
     uint32_t starve_us;
+    uint32_t rebuf_us;          /* non-zero while smoothly re-buffering after a long mid-reply stall */
     bool keep_open;             /* a Live call's stream: never ended for want of data (MG_PLAY_IDLE_US) */
     bool slow_link;             /* set by the owner: the link isn't active, a stream starts at MG_PLAY_SLOW_START_US */
     uint32_t write_clock_us;    /* clock_us at the stream's latest write (the slow start's end of data) */

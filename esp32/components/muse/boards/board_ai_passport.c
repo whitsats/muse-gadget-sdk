@@ -103,8 +103,13 @@ static const uint8_t s_cw_profile[CW_PROFILE_SIZE] = {
 #define I2S_WS GPIO_NUM_3
 #define I2S_DOUT GPIO_NUM_2
 #define I2S_DIN GPIO_NUM_4
+#if CONFIG_MUSE_GADGET_BLE_STANDALONE
+#define I2S_DMA_DESC 6
+#define I2S_DMA_FRAMES 200
+#else
 #define I2S_DMA_DESC 4
 #define I2S_DMA_FRAMES 160
+#endif
 
 /*
  * 3.3 V -- 10k -- GPIO0, and each button pulls the node down through its own

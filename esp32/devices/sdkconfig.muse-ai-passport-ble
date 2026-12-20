@@ -9,9 +9,10 @@ CONFIG_MUSE_GADGET_BLE_SESSION=y
 # 16 KB rx (~34 KB), leaving only 6 KB largest block so stream_audio fails.
 # Control JSON over BLE session is <1 KB; 4 KB frees ~26 KB for audio playback.
 CONFIG_MUSE_GADGET_BLE_SESSION_MAX_MESSAGE=4096
-# 16 KB playback ring (~2 s of 60 kb/s SBC or ~4 s of 32 kb/s LC3), enabled
-# after reclaiming ~40 KB SRAM from dead Wi-Fi/chat/NimBLE/stack/LVGL budgets.
-CONFIG_MUSE_GADGET_BLE_PLAY_BUFFER=16384
+# 24 KB playback ring (~3.1 s of 60 kb/s SBC or ~6.1 s of 32 kb/s LC3),
+# dynamically allocated during playback only, paired with whole-ring buffering
+# (live_depth disabled when LIVE_CALL=n) to eliminate BLE/TTS jitter underruns.
+CONFIG_MUSE_GADGET_BLE_PLAY_BUFFER=24576
 CONFIG_MUSE_GADGET_BLE_LC3=y
 CONFIG_MUSE_GADGET_BLE_LC3_FIXED=y
 # Keep LC3 code/tables in flash on C3 (400 KB unified SRAM; PLACE_RAM takes ~57 KB).
@@ -30,10 +31,10 @@ CONFIG_HOMEHUB_OTA_ENABLED=n
 CONFIG_BT_NIMBLE_50_FEATURE_SUPPORT=y
 CONFIG_BT_NIMBLE_ROLE_CENTRAL=y
 CONFIG_BT_NIMBLE_GATT_CLIENT=y
-CONFIG_BT_NIMBLE_MSYS_1_BLOCK_COUNT=16
-CONFIG_BT_NIMBLE_MSYS_2_BLOCK_COUNT=16
-CONFIG_BT_NIMBLE_TRANSPORT_ACL_FROM_LL_COUNT=16
-CONFIG_BT_NIMBLE_TRANSPORT_EVT_COUNT=20
+CONFIG_BT_NIMBLE_MSYS_1_BLOCK_COUNT=20
+CONFIG_BT_NIMBLE_MSYS_2_BLOCK_COUNT=20
+CONFIG_BT_NIMBLE_TRANSPORT_ACL_FROM_LL_COUNT=20
+CONFIG_BT_NIMBLE_TRANSPORT_EVT_COUNT=24
 CONFIG_BT_NIMBLE_ATT_PREFERRED_MTU=247
 
 # Trimmed main task stack (observed peak < 1.7 KB on BLE standalone) and LVGL layer buf.

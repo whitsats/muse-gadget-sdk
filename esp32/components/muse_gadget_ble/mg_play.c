@@ -260,6 +260,7 @@ bool mg_play_start(mg_play_t *p, const mg_play_params_t *params)
     p->done_keep = false;
     p->starving = false;
     p->starve_us = 0;
+    p->rebuf_us = 0;
     p->flushed = false;
     p->audio_clock_us = 0;
     p->write_clock_us = 0;
@@ -271,12 +272,16 @@ bool mg_play_start(mg_play_t *p, const mg_play_params_t *params)
     memset(&p->st, 0, sizeof(p->st));
     p->st.last_underrun_us = MG_PLAY_NO_UNDERRUN;
     /* A live depth holds max(asked, the floor); the allowance is the link's and stays. */
+#if MG_PLAY_LIVE_DEPTH_ENABLE
     if (params->live_depth_ms) {
         uint32_t asked = (uint32_t)params->live_depth_ms * 1000u, floor = mg_play_live_floor_us(p);
         p->live_us = asked > floor ? asked : floor;
     } else {
         p->live_us = 0;
     }
+#else
+    p->live_us = 0;
+#endif
     p->live_clean_us = 0;
     return true;
 }
@@ -579,10 +584,16 @@ size_t mg_play_pop(mg_play_t *p, uint8_t *out, size_t cap, uint32_t chunk_us)
          * the start is 150 ms, or the clip's end of data when it's shorter (no data for 100 ms). */
         if (p->len < p->size / 2) {
             bool slow = p->slow_link && !p->keep_open && !p->live_us;   /* a live stream paces live */
-            /* Adaptive start: a reply outside a call starts at start_us; a call's at 30 ms. */
-            uint32_t need = slow ? MG_PLAY_SLOW_START_US : p->keep_open ? MG_PLAY_PREBUFFER_US
-                                                                        : mg_play_start_threshold_us(p);
-            bool ended = slow && p->len && at - p->write_clock_us >= MG_PLAY_SLOW_END_US;
+            /* Adaptive start: a reply outside a call starts at start_us (or MG_PLAY_INITIAL_PREBUFFER_US); a call's at 30 ms. */
+            uint32_t need = p->rebuf_us ? p->rebuf_us
+                          : slow ? MG_PLAY_SLOW_START_US
+                          : p->keep_open ? MG_PLAY_PREBUFFER_US
+                                         : mg_play_start_threshold_us(p);
+            if (!p->rebuf_us && !p->keep_open && need < MG_PLAY_INITIAL_PREBUFFER_US) {
+                need = MG_PLAY_INITIAL_PREBUFFER_US;
+            }
+            uint32_t idle_end_us = need > MG_PLAY_SLOW_START_US ? 500000 : MG_PLAY_SLOW_END_US;
+            bool ended = (slow || need > MG_PLAY_PREBUFFER_US) && p->len && at - p->write_clock_us >= idle_end_us;
             if (p->live_us) {
                 /* A live stream's credit lets the buffer reach its depth less the output path, no more when
                  * nothing is in flight: a start that needs more would wait for bytes it never grants. The credit
@@ -600,7 +611,10 @@ size_t mg_play_pop(mg_play_t *p, uint8_t *out, size_t cap, uint32_t chunk_us)
             }
         }
         p->state = MG_PLAY_PLAYING;
-        p->play_at_us = at;   /* the reply's first audio: its first second counts from here */
+        if (!p->rebuf_us) {
+            p->play_at_us = at;   /* the reply's first audio: its first second counts from here */
+        }
+        p->rebuf_us = 0;
         break;
     case MG_PLAY_PLAYING:
     case MG_PLAY_DRAINING:
@@ -719,6 +733,12 @@ size_t mg_play_pop(mg_play_t *p, uint8_t *out, size_t cap, uint32_t chunk_us)
         p->starving = true;
         p->gap_at = at;
     }
+#if MG_PLAY_REBUFFER_US > 0
+    if (!p->keep_open && !p->flushed && p->starve_us >= MG_PLAY_CONCEAL_MAX_US) {
+        p->rebuf_us = MG_PLAY_REBUFFER_US;
+        p->state = MG_PLAY_PREBUFFER;
+    }
+#endif
     return silence(p, chunk_us);
 }
 
@@ -755,6 +775,7 @@ bool mg_play_flush(mg_play_t *p)
     p->anchor_on = p->anchor_holding = false;   /* a flush drops a pending anchor */
     p->flush_seq++;
     p->flushed = true;
+    p->rebuf_us = 0;
     p->starving = true;          /* empty now; the next audio plays at once */
     p->gap_at = p->st.clock_us;
     p->audio_clock_us = 0;
