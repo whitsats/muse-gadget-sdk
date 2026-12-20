@@ -121,9 +121,54 @@ static const char *TAG = "link.muse";
 _Static_assert(MUSE_WIFI_SAVED_MAX >= WIFI_KNOWN_MAX, "room for every saved network");
 
 static EventGroupHandle_t s_ready;
-static TaskHandle_t s_keeper;
 /* muse_stack.h: the boot task (once; its worker then stays parked). */
 static muse_task_slot_t s_boot_slot;
+static volatile bool s_linked;
+
+#if CONFIG_MUSE_GADGET_BLE_STANDALONE
+
+/* BLE-only standalone builds never run Wi-Fi or keeper_task; skip s_saved,
+ * s_aps and s_proxy_next (~3.3 KB SRAM) and stub the unused Wi-Fi ops. */
+static void keeper_kick(uint32_t bits) { (void)bits; }
+
+static bool load_creds(void) {
+    s_linked = config_is_provisioned();
+    return false;
+}
+
+static void op_wifi_status(muse_wifi_status_t *out) {
+    memset(out, 0, sizeof(*out));
+    out->state = MUSE_WIFI_OFF;
+}
+static void op_wifi_apply(void) {}
+static void op_wifi_nap(bool nap) { (void)nap; }
+static void op_wifi_get(char *ssid, char *pass) {
+    if (ssid) ssid[0] = '\0';
+    if (pass) pass[0] = '\0';
+}
+static void op_wifi_set(const char *ssid, const char *pass) { (void)ssid; (void)pass; }
+static int op_wifi_saved(muse_wifi_saved_t *out, int max) { (void)out; (void)max; return 0; }
+static int op_wifi_proxy_get(const char *ssid, network_proxy_config_t *out) {
+    (void)ssid;
+    if (out) memset(out, 0, sizeof(*out));
+    return -1;
+}
+static bool op_wifi_proxy_set(const char *ssid, const network_proxy_config_t *proxy) {
+    (void)ssid; (void)proxy;
+    return false;
+}
+static void op_wifi_forget(const char *ssid) { (void)ssid; }
+static esp_err_t op_wifi_scan(void) { return ESP_ERR_INVALID_STATE; }
+static bool op_wifi_scanning(void) { return false; }
+static int op_wifi_scan_results(muse_wifi_ap_t *out, int max, uint32_t *gen) {
+    (void)out; (void)max;
+    if (gen) *gen = 0;
+    return 0;
+}
+
+#else /* !CONFIG_MUSE_GADGET_BLE_STANDALONE */
+
+static TaskHandle_t s_keeper;
 
 // Link config lives in NVS, which tasks with PSRAM stacks must not touch
 // (unless flash writes leave the cache on: CONFIG_MUSE_STACKS_IN_PSRAM), so
@@ -132,7 +177,6 @@ static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
 static char s_ssid[MUSE_SSID_MAX + 1];      // the first saved network
 static char s_pass[MUSE_PASS_MAX + 1];
 static uint32_t s_creds_gen;
-static volatile bool s_linked;
 static volatile bool s_joining;
 static volatile bool s_nap;     // Muse's screen off a while: stay off Wi-Fi
 static char s_fail[40];
@@ -476,6 +520,8 @@ static int op_wifi_scan_results(muse_wifi_ap_t *out, int max, uint32_t *gen) {
     return n;
 }
 
+#endif /* !CONFIG_MUSE_GADGET_BLE_STANDALONE */
+
 // ---- BLE, Muse, setup --------------------------------------------------------
 
 static void op_ble_apply(void) {
@@ -592,6 +638,7 @@ static const muse_link_ops_t s_ops = {
 #endif
 };
 
+#if !CONFIG_MUSE_GADGET_BLE_STANDALONE
 // ---- Keeper: joins a saved network and applies BLE, on an internal stack ----
 // (in PSRAM with CONFIG_MUSE_STACKS_IN_PSRAM, where flash writes keep the cache on)
 
@@ -887,6 +934,7 @@ static void keeper_task(void *arg) {
         stack_monitor_poll(&stack);
     }
 }
+#endif /* !CONFIG_MUSE_GADGET_BLE_STANDALONE */
 
 static void boot_task(void *arg) {
     (void)arg;
@@ -1029,7 +1077,6 @@ void muse_glue_start(void) {
 #if CONFIG_MUSE_GADGET_BLE_STANDALONE
     // A BLE-only gadget: no phone setup service (it configures Wi-Fi and the
     // Muse session) and no keeper (it joins Wi-Fi).
-    (void)keeper_task;
     // Pinned to the UI core as below: the display's SPI interrupt is set up
     // in it, and must land beside the panel's send task, not on the core
     // that decodes video (muse_lcd_bands.h).

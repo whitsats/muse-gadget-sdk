@@ -859,7 +859,11 @@ static const char *const MODE_NAMES[MUSE_MODE_COUNT] = {
 #else
 #define MUSE_RING_BACKDROP 0
 #define STRIP_FORMAT LV_COLOR_FORMAT_RGB565
+#if CONFIG_MUSE_BOARD_AI_PASSPORT
+#define STRIP_ROWS 8
+#else
 #define STRIP_ROWS 16
+#endif
 #endif
 #define STRIPS LV_DRAW_SW_DRAW_UNIT_CNT
 
@@ -1179,6 +1183,7 @@ static void muse_image_init(void)
     lv_image_decoder_set_close_cb(dec, muse_dec_close);
     dec->name = "muse";
 
+#if !CONFIG_MUSE_BOARD_AI_PASSPORT
     s_cells = heap_caps_malloc(MUSE_PX_W * MUSE_PX_H * sizeof(uint16_t), MUSE_BIG_CAPS);
     bool direct = muse_pixel_cell_rgb565 && s_canvas_px >= MUSE_PX_W;
     if (!direct) {
@@ -1189,6 +1194,7 @@ static void muse_image_init(void)
         free(s_cell_row);
         s_cells = s_cell_row = NULL;   /* redraw all of Muse every frame */
     }
+#endif
 }
 
 /*
@@ -3884,12 +3890,11 @@ static void update_chrome(float now)
     if (strcmp(wifi, lv_label_get_text(s_wifi_icon)) != 0) {
         lv_label_set_text(s_wifi_icon, wifi);
     }
-    if (s_mute_icon) {   /* speaker_volume 0, or Muse's sound playing, for as long as it lasts (the home has its own row) */
-        bool muted = muse_vol_muted(muse_settings_speaker_on(), muse_settings_volume());
-        const char *mute = muted ? LV_SYMBOL_MUTE : muse_voice_sound_playing() ? LV_SYMBOL_VOLUME_MAX : "";
+    if (s_mute_icon) {   /* speaker_volume 0, for as long as it lasts (the home has its own row) */
+        const char *mute = muse_vol_muted(muse_settings_speaker_on(), muse_settings_volume()) ? LV_SYMBOL_MUTE : "";
         if (strcmp(mute, lv_label_get_text(s_mute_icon)) != 0) {
             lv_label_set_text(s_mute_icon, mute);
-            ESP_LOGI(TAG, "top row: %s icon %s", muted || !mute[0] ? "muted" : "sound", mute[0] ? "on" : "off");
+            ESP_LOGI(TAG, "top row: muted icon %s", mute[0] ? "on" : "off");
         }
     }
     s_idle_name = idle_name(w.state);

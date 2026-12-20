@@ -101,7 +101,8 @@ static i2c_master_dev_handle_t s_gauge;
 static esp_lcd_panel_handle_t s_panel;
 static adc_oneshot_unit_handle_t s_adc;
 static adc_cali_handle_t s_cali;
-static btn_key_t s_key, s_key_seen;
+static volatile btn_key_t s_key;
+static btn_key_t s_key_seen;
 static uint8_t s_key_count;
 static uint8_t s_keys_lost;   /* the keys (1 << key) whose presses a dead ADC's reads ended, each not yet read up */
 static uint8_t s_corner[LCD_RADIUS];   /* pixels outside the rounded corner, by row from the edge */
@@ -520,10 +521,16 @@ static void safe_display_off(void)
     muse_board_pin_hold(LCD_BL, 0);
 }
 
-/* The SAFE key (muse_board_t.safe_key: the way into and out of SAFE): any of the three ladder buttons, read
- * raw (GPIO0 reads low for each; the ladder's own 10k pull-up). */
+/* The SAFE key (muse_board_t.safe_key: the way into and out of SAFE): once
+ * init() puts GPIO0 on ADC1, reading it as a digital GPIO would clobber the
+ * ADC mux or read 0 continuously, falsely triggering SAFE mode 10 s after boot.
+ * Use the ADC-debounced key state when ADC is active; only touch raw GPIO in
+ * SAFE mode where init() never ran. */
 static bool safe_key(void)
 {
+    if (s_adc) {
+        return s_key != KEY_NONE;
+    }
     return muse_gpio_safe_key(BTN_GPIO, false);
 }
 

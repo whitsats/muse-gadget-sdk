@@ -24,6 +24,85 @@
  */
 #include "muse_chat.h"
 #include "muse_chat_priv.h"
+#ifdef ESP_PLATFORM
+#include "sdkconfig.h"
+#endif
+
+#if CONFIG_MUSE_GADGET_BLE_STANDALONE
+
+#include <string.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+/*
+ * BLE-only standalone builds (CONFIG_MUSE_GADGET_BLE_STANDALONE=y) never bring
+ * up Wi-Fi or the Wi-Fi chat backend; voice turns run over musegadgets BLE
+ * audio instead. Stub out the unused ~18.5 KB static buffers and queues here.
+ */
+void muse_chat_start(void) {}
+void muse_chat_keep_json_hooks(void) {}
+void muse_chat_status(muse_chat_status_t *out)
+{
+    if (!out) return;
+    memset(out, 0, sizeof(*out));
+    out->state = MUSE_CHAT_OFFLINE;
+    strlcpy(out->detail, "BLE audio mode", sizeof(out->detail));
+}
+void muse_chat_test(void) {}
+void muse_chat_config_changed(void) {}
+void muse_chat_set_resting(bool resting) { (void)resting; }
+const char *muse_chat_state_name(muse_chat_state_t state)
+{
+    switch (state) {
+    case MUSE_CHAT_NOT_SET: return "Not set up";
+    case MUSE_CHAT_OFFLINE: return "Offline";
+    case MUSE_CHAT_UNTESTED: return "Saved";
+    case MUSE_CHAT_TESTING: return "Connecting";
+    case MUSE_CHAT_REACHABLE: return "Connected";
+    case MUSE_CHAT_UNREACHABLE: return "Can't connect";
+    }
+    return "";
+}
+bool muse_chat_ready(void) { return false; }
+void muse_chat_turn_guard(bool (*wanted)(void)) { (void)wanted; }
+void muse_chat_turn_begin(void) {}
+void muse_chat_turn_audio(const int16_t *pcm, size_t frames) { (void)pcm; (void)frames; }
+void muse_chat_turn_end(void) {}
+void muse_chat_turn_cancel(void) {}
+bool muse_chat_incoming(void) { return false; }
+muse_chat_ev_t muse_chat_turn_event(char *text, size_t cap)
+{
+    if (text && cap) text[0] = '\0';
+    return MUSE_CHAT_EV_NONE;
+}
+bool muse_chat_turn_caption(size_t played, char *out, size_t cap)
+{
+    (void)played;
+    if (out && cap) out[0] = '\0';
+    return false;
+}
+float muse_turn_progress(size_t played, int *message)
+{
+    (void)played;
+    if (message) *message = -1;
+    return 0;
+}
+size_t muse_chat_turn_read(int16_t *pcm, size_t frames, int wait_ms)
+{
+    (void)pcm;
+    (void)frames;
+    if (wait_ms > 0) {
+        vTaskDelay(pdMS_TO_TICKS(wait_ms) ? pdMS_TO_TICKS(wait_ms) : 1);
+    }
+    return 0;
+}
+size_t muse_chat_mp3_selftest(int16_t **pcm)
+{
+    if (pcm) *pcm = NULL;
+    return 0;
+}
+
+#else /* !CONFIG_MUSE_GADGET_BLE_STANDALONE */
 
 #include <inttypes.h>
 #include <stdio.h>
@@ -1493,3 +1572,5 @@ size_t muse_chat_mp3_selftest(int16_t **pcm)
     *pcm = NULL;
     return 0;
 }
+
+#endif /* !CONFIG_MUSE_GADGET_BLE_STANDALONE */

@@ -177,8 +177,7 @@ static char s_noise_host[256] = NOISE_DEFAULT_HOST;
 // reconnects.
 #if !CONFIG_HOMEHUB_DAEMON_REQUESTS
 #define SVC_FRAME_SCRATCH (12 * 1024)
-#elif SMALL_CONTROL_SESSION && (CONFIG_MUSE_BOARD_AI_PASSPORT || \
-                               CONFIG_MUSE_BOARD_M5STACK_ATOMS3)
+#elif SMALL_CONTROL_SESSION && CONFIG_MUSE_BOARD_M5STACK_ATOMS3
 #define SVC_FRAME_SCRATCH (12 * 1024)
 #elif CONFIG_SPIRAM
 #define SVC_FRAME_SCRATCH (64 * 1024)
@@ -227,8 +226,7 @@ static char s_noise_host[256] = NOISE_DEFAULT_HOST;
 #define WS_BUF_SIZE (SMALL_CONTROL_SESSION ? 7 * 1024 : 16 * 1024)
 #endif
 // Inbound WebSocket frames: SVC_FRAME_SCRATCH plus framing and the AEAD tag.
-#if SMALL_CONTROL_SESSION && (CONFIG_MUSE_BOARD_AI_PASSPORT || \
-                             CONFIG_MUSE_BOARD_M5STACK_ATOMS3)
+#if SMALL_CONTROL_SESSION && CONFIG_MUSE_BOARD_M5STACK_ATOMS3
 #define WS_RX_BUF_SIZE (SVC_FRAME_SCRATCH + 1024)
 #else
 #define WS_RX_BUF_SIZE (SMALL_CONTROL_SESSION ? 17 * 1024 : WS_BUF_SIZE)
@@ -241,8 +239,10 @@ static char s_noise_host[256] = NOISE_DEFAULT_HOST;
 // dispatched before the next read, and mbedtls's AES-GCM decrypts in place, as
 // it does TLS records. A frame that can't be decoded ends the session, so
 // nothing retries the payload it overwrote.
-#if SMALL_CONTROL_SESSION && (CONFIG_MUSE_BOARD_M5STACK_CARDPUTER_ADV || \
-                              CONFIG_MUSE_BOARD_M5STACK_CARDPUTER_V11)
+#if SMALL_CONTROL_SESSION && !CONFIG_MUSE_GADGET_BLE_STANDALONE && \
+    (CONFIG_MUSE_BOARD_M5STACK_CARDPUTER_ADV || \
+     CONFIG_MUSE_BOARD_M5STACK_CARDPUTER_V11 || \
+     CONFIG_MUSE_BOARD_AI_PASSPORT)
 #define INBOUND_IN_PLACE 1
 #else
 #define INBOUND_IN_PLACE 0
@@ -2473,16 +2473,6 @@ static char *build_register_json(void) {
     }
 #endif
 
-#if CONFIG_MUSE_SOUND_PLAY
-    {
-        cJSON *sound_required = cJSON_CreateObject();
-        cJSON_AddItemToObject(sound_required, "path", string_param("e.g. workspace/chime.mp3"));
-        add_command(commands, "sound.play",
-                    "Plays an MP3 saved on this VM on the speaker (max 512 KB, cut at 30 s). Success means queued.",
-                    sound_required, nullptr);
-        cJSON_AddNumberToObject(cJSON_GetObjectItem(commands, "sound.play"), "timeout_ms", 60000);
-    }
-#endif
 #if CONFIG_MUSE_WASM_APPS
     muse_apps_advertise(commands);   // app.run and app.stop
 #endif
@@ -4273,7 +4263,11 @@ static void noise_ctrl_task(void *arg) {
 // GET /identity (not among the gadget role's routes yet).
 #if CONFIG_MUSE_GADGET_BLE_SESSION
 
+#if CONFIG_MUSE_BOARD_AI_PASSPORT
+#define BLE_SESSION_STACK_FULL 5120
+#else
 #define BLE_SESSION_STACK_FULL 8192
+#endif
 #define BLE_SESSION_STACK BLE_SESSION_STACK_FULL
 // What a BodyChunk frame and its envelope add to a control chunk's data.
 #define BLE_CHUNK_OVERHEAD 32
