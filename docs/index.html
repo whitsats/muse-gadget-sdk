@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+  <title>AI Passport · Muse 配置助手</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <main class="wrap">
+    <header class="topbar">
+      <div class="title-group">
+        <h1 data-i18n="title">AI Passport · Muse 配置助手</h1>
+        <p class="subtitle" data-i18n="subtitle">FoloToy AI Passport（BLE 独立借网版）网页串口写 Token 与参数调节工具 · 无需安装串口软件</p>
+      </div>
+      <div class="lang-switch" role="group" aria-label="Language">
+        <button type="button" class="lang-btn" data-lang="zh">中文</button>
+        <button type="button" class="lang-btn" data-lang="en">English</button>
+      </div>
+    </header>
+
+    <div class="trust-bar">
+      <span class="dot" aria-hidden="true"></span>
+      <span data-i18n="trust">本地纯静态运行 · CSP 物理断网（connect-src 'none'）· Token 仅经浏览器直写 USB 串口，绝不上传任何服务器，也不会覆盖你的社区固件。</span>
+    </div>
+
+    <noscript>
+      <div class="banner err">本工具需要启用 JavaScript，并使用桌面版 Chrome 或 Edge 浏览器。 / JavaScript and desktop Chrome or Edge are required.</div>
+    </noscript>
+
+    <div id="compat-banner" class="banner warn" hidden></div>
+
+    <!-- Step 1: SDK Token -->
+    <section class="card" id="step-1">
+      <div class="step-head">
+        <span class="badge" id="badge-1">1</span>
+        <h2 data-i18n="step1.title">获取并粘贴 Muse SDK Token</h2>
+      </div>
+      <p class="muted">
+        <span data-i18n="step1.descBefore">前往官方控制台 </span>
+        <a href="https://gadgets.muse.ai/settings/sdk-tokens" target="_blank" rel="noopener noreferrer">gadgets.muse.ai/settings/sdk-tokens</a>
+        <span data-i18n="step1.descAfter">（Account &gt; SDK tokens）创建并复制你自己的 48 位 Token（以 mgst_ 开头）。</span>
+      </p>
+
+      <div class="input-row">
+        <input id="token-input" class="token-input" type="password" autocomplete="off" spellcheck="false" placeholder="mgst_..." aria-label="Muse SDK Token">
+        <button type="button" id="toggle-token" class="btn ghost" data-i18n="step1.show">显示</button>
+        <button type="button" id="clear-token" class="btn ghost" data-i18n="step1.clear">清空</button>
+      </div>
+
+      <p id="token-check" class="status-line" role="status"></p>
+      <p class="small-note" data-i18n="step1.privacy">Token 仅保存在当前标签页内存中，关闭页面即销毁；写入后保存在设备板载 NVS 中，后续升级固件无需重复填写。</p>
+    </section>
+
+    <!-- Step 2: Write over USB Serial -->
+    <section class="card" id="step-2">
+      <div class="step-head">
+        <span class="badge" id="badge-2">2</span>
+        <h2 data-i18n="step2.title">插上 Type-C，一键写入 Token</h2>
+      </div>
+      <p class="muted" data-i18n="step2.desc">保持 AI Passport 开机并用数据线连接电脑（若刚刷完机，直接插着就行），点击下方按钮在浏览器弹窗中选中设备即可自动写入并重启。</p>
+
+      <label class="checkbox-row">
+        <input type="checkbox" id="all-ports">
+        <span data-i18n="step2.allPorts">显示全部串口（默认自动过滤 ESP32-C3 USB 端口 303A:1001；若弹窗里看不到设备再勾选此项）</span>
+      </label>
+
+      <div class="btn-row">
+        <button type="button" id="write-btn" class="btn primary" disabled data-i18n="step2.button">连接设备并写入 Token</button>
+      </div>
+
+      <p id="write-holds-hint" class="small-note" hidden data-i18n="step2.holdsHint">下方的「设备体检与参数调节」正在占用串口，请先点击「断开连接」后再写入 Token。</p>
+      <p id="write-status" class="status-line" role="status"></p>
+    </section>
+
+    <!-- Step 3: Phone Muse App Pairing -->
+    <section class="card" id="step-3">
+      <div class="step-head">
+        <span class="badge">3</span>
+        <h2 data-i18n="step3.title">打开手机 Muse App 完成蓝牙配对</h2>
+      </div>
+      <ol class="checklist">
+        <li>
+          <span data-i18n="step3.item1Before">在手机 Muse App 中进入 </span>
+          <strong data-i18n="step3.item1Path">设置（Settings）→ 设备（Devices）→ 开发者模式（Developer mode）</strong>
+          <span data-i18n="step3.item1Mid">，务必先开启 </span>
+          <span class="callout-key" data-i18n="step3.item1Flag">允许社区设备 / Allow community devices</span>
+          <span data-i18n="step3.item1After">（不开此开关手机将搜不到设备）。</span>
+        </li>
+        <li>
+          <span data-i18n="step3.item2Before">返回设备列表添加新设备，搜索并连接蓝牙名称 </span>
+          <span id="pair-name-pill" class="device-pill">MuseGadget-XXXXXX</span>
+          <span data-i18n="step3.item2After">，按手机提示完成配对（蓝牙借网直连，无需为板子配 Wi-Fi）。</span>
+        </li>
+        <li data-i18n="step3.item3">配对成功并显示在线后，按住 AI Passport 顶部中间主按键说话，松手等待语音回复即可；也可短按左右键呼出菜单调节设置。</li>
+      </ol>
+    </section>
+
+    <!-- Bonus: Device Diagnostics & Settings -->
+    <details class="card" id="diag-card">
+      <summary data-i18n="diag.summary">设备体检 &amp; 在线调参（查看电量 / 蓝牙名 / 亮度 / 音量）</summary>
+      <div class="details-body">
+        <p class="muted" data-i18n="diag.desc">通过 USB 串口实时读取设备蓝牙名、CW2017 电池电量与固件版本，并可直接调整屏幕亮度、息屏时间、音量与麦克风增益（不改 Token 与配对信息）。</p>
+
+        <div class="btn-row">
+          <button type="button" id="diag-connect" class="btn secondary" disabled data-i18n="diag.connect">连接设备读取状态</button>
+          <button type="button" id="diag-refresh" class="btn ghost" hidden data-i18n="diag.refresh">刷新状态</button>
+        </div>
+
+        <p id="diag-status" class="status-line" role="status"></p>
+
+        <div id="diag-panel" hidden>
+          <div class="stats-grid">
+            <div class="stat-box">
+              <div class="stat-label" data-i18n="diag.statName">蓝牙设备名</div>
+              <div class="stat-val" id="stat-name">—</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-label" data-i18n="diag.statBattery">电池电量</div>
+              <div class="stat-val" id="stat-battery">—</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-label" data-i18n="diag.statLink">配对 / 链路状态</div>
+              <div class="stat-val" id="stat-link">—</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-label" data-i18n="diag.statMode">运行模式</div>
+              <div class="stat-val" id="stat-mode">—</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-label" data-i18n="diag.statFw">固件版本</div>
+              <div class="stat-val" id="stat-fw">—</div>
+            </div>
+          </div>
+
+          <form id="settings-form" novalidate>
+            <div class="settings-grid">
+              <label for="set-brightness" id="lbl-brightness" data-i18n="set.brightness">屏幕亮度</label>
+              <div class="control-row" id="ctl-brightness">
+                <input id="set-brightness" type="range" min="10" max="100" step="1">
+                <output id="out-brightness" for="set-brightness">100%</output>
+              </div>
+
+              <label for="set-sleep" id="lbl-sleep" data-i18n="set.sleep">息屏时间</label>
+              <div class="control-row" id="ctl-sleep">
+                <input id="set-sleep" type="number" min="0" max="3600" step="1" inputmode="numeric">
+                <span class="small-note" data-i18n="set.sleepUnit">秒（0 表示常亮）</span>
+              </div>
+
+              <label for="set-volume" id="lbl-volume" data-i18n="set.volume">扬声器音量</label>
+              <div class="control-row" id="ctl-volume">
+                <input id="set-volume" type="range" min="0" max="100" step="1">
+                <output id="out-volume" for="set-volume">50%</output>
+              </div>
+
+              <label for="set-speaker" id="lbl-speaker" data-i18n="set.speaker">扬声器开关</label>
+              <div class="control-row" id="ctl-speaker">
+                <input id="set-speaker" type="checkbox">
+                <span class="small-note" data-i18n="set.speakerOn">开启语音播报</span>
+              </div>
+
+              <label for="set-mic_gain" id="lbl-mic_gain" data-i18n="set.micGain">麦克风增益</label>
+              <div class="control-row" id="ctl-mic_gain">
+                <input id="set-mic_gain" type="range" min="0" max="36" step="1">
+                <output id="out-mic_gain" for="set-mic_gain">30 dB</output>
+              </div>
+            </div>
+
+            <div class="btn-row">
+              <button type="button" id="settings-save" class="btn primary" disabled data-i18n="set.save">保存修改到板子</button>
+              <span id="settings-dirty" class="small-note"></span>
+            </div>
+          </form>
+        </div>
+      </div>
+    </details>
+
+    <!-- Fallback: Manual serial command & FAQ -->
+    <details class="card" id="manual-card">
+      <summary data-i18n="manual.summary">备用方案：手动串口命令 &amp; 常见问题</summary>
+      <div class="details-body">
+        <p class="muted" data-i18n="manual.desc">如果你使用的是 Safari / Firefox 等不支持 Web Serial 的浏览器，可用任意串口工具（波特率 115200、8N1、换行符 LF）发送下面这一行命令（注意中间是下划线，不是点号）：</p>
+        <div class="code-box">&gt;sdk_token=mgst_你的43位Token</div>
+        <p class="small-note" data-i18n="manual.reply">板子返回 @sdk_token ok 并自动重启即代表写入成功。</p>
+
+        <ul class="faq-list">
+          <li>
+            <strong data-i18n="faq.q1">1. 弹窗里看不到串口设备怎么办？</strong>
+            <span data-i18n="faq.a1">请确认使用的是带数据传输功能的 Type-C 线（部分充电线无数据芯），且板子处于开机状态；勾选上方「显示全部串口」再试。</span>
+          </li>
+          <li>
+            <strong data-i18n="faq.q2">2. 提示「无法打开串口」或串口被占用？</strong>
+            <span data-i18n="faq.a2">同一个串口不能同时被两个程序占用。请先关闭 Arduino IDE、VS Code 串口监视器、SSCOM 或刚刷完机的网页标签页后重试。</span>
+          </li>
+          <li>
+            <strong data-i18n="faq.q3">3. 写入成功但手机 Muse App 搜不到设备？</strong>
+            <span data-i18n="faq.a3">请检查 Muse App 的「设置 → 设备 → 开发者模式 → 允许社区设备」是否已打开，并确保手机蓝牙已开启且板子重启后已回到待机界面。</span>
+          </li>
+        </ul>
+      </div>
+    </details>
+
+    <footer class="footer">
+      <a href="https://github.com/whitsats/muse-gadget-sdk/tree/ai-passport-ble-opt" target="_blank" rel="noopener noreferrer" data-i18n="footer.repo">开源仓库（可审计本页源码）</a>
+      <span>·</span>
+      <a href="https://github.com/whitsats/muse-gadget-sdk/releases/tag/v1.0.0-ai-passport-ble" target="_blank" rel="noopener noreferrer" data-i18n="footer.release">固件发布页（Release）</a>
+      <span>·</span>
+      <a href="https://gadgets.muse.ai/sdk-terms" target="_blank" rel="noopener noreferrer" data-i18n="footer.terms">Muse SDK 条款</a>
+    </footer>
+  </main>
+</body>
+</html>
