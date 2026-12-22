@@ -1,5 +1,12 @@
 # FoloToy AI Passport (ESP32-C3, No PSRAM) — Muse Gadget BLE Standalone Optimized Firmware
 
+> **⚠️ 已知兼容性问题（2026-12-22）：暂缓推广 / 社区版已临时下架**
+>
+> 实测在 **Muse 手机 App 更新到新版本后**，BLE 语音回合可能在松手（`stop_mic`）后 **28–41 ms** 被手机端直接本地拒绝（返回 `assistant_state error`，屏幕显示 `Something went wrong`），并伴随会话持续上报 `state 3 (no_network)`（手机 App 本身聊天正常，偶尔也能听到板子回复）。
+>
+> - 该现象与官方上游已知问题 [`meta/muse-gadget-sdk#649`](https://github.com/meta/muse-gadget-sdk/issues/649) 高度吻合（板端实测 `0 frames dropped`、内存 `98K/80K` 正常、开关蓝牙未恢复）。
+> - 如遇到此问题，可关注上游 `#649` 进展或等待 Muse App 后续修复更新；本仓库暂保留源码与历史 Release 供查阅与测试（尚未做 `v1.0.0` 与 `v1.0.2` 的回退对照验证）。
+
 本分支基于官方 [`meta/muse-gadget-sdk`](https://github.com/meta/muse-gadget-sdk)（Apache-2.0），针对 **FoloToy AI Passport（ESP32-C3、8 MB Flash、无 PSRAM、240×320 ST7789 竖屏）** 新增 **BLE Standalone（蓝牙借网）** 构建配置与深度 SRAM 内存优化，修复上游两处实机 Bug（开机 10 秒误入 SAFE 黑屏 & CW2017 电量恒显 0%），并深度优化了 BLE 下行语音抗抖动缓冲，使得这块无 PSRAM 的 C3 开发板能够流畅运行 **官方完整动态像素角色 + 双向蓝牙语音（2M PHY / 251B DLE / LC3 & SBC）+ 24 KB 整环播放缓冲**。
 
 - **一键网页配置工具（无需装串口软件，支持写 Token / 查电量 / 调亮度与音量）**：
